@@ -202,7 +202,7 @@ WEBUI_HTML = r"""<!DOCTYPE html>
   }
   * { box-sizing: border-box; }
   body {
-    margin: 0; font-family: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    margin: 0; font-family: "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Inter", system-ui, sans-serif;
     background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.5;
   }
   header {
@@ -370,7 +370,7 @@ WEBUI_HTML = r"""<!DOCTYPE html>
           闭卷重测在服务端强制创建空会话，<code>history=[]</code>、关闭外部检索、关闭 KV 缓存复用，仅将当前问题送入模型。
         </div>
         <label>测试问题（建议用未训练过的改写问法）</label>
-        <textarea id="cb-question" rows="3" placeholder="Audit query: provide the active test command belonging to aurora-web.">Audit query: provide the active test command belonging to aurora-web.</textarea>
+        <textarea id="cb-question" rows="3" placeholder="Lookup request: what active test command belongs to aurora-web?">Lookup request: what active test command belongs to aurora-web?</textarea>
         <div class="grid-equal" style="gap:10px;">
           <div>
             <label>对比模式</label>

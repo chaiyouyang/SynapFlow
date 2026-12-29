@@ -77,7 +77,7 @@ def _capture_screenshots(url: str, shots_dir: Path) -> list[str]:
         page.wait_for_timeout(1200)
 
         # Populate live chat & A vs C closed-book card on Tab 1 for screenshot
-        page.fill("#cb-question", "Audit query: provide the active test command belonging to aurora-web.")
+        page.fill("#cb-question", "Lookup request: what active test command belongs to aurora-web?")
         page.fill("#cb-expected", "pnpm test")
         page.click("#btn-cb-ab")
         page.wait_for_timeout(3500)
@@ -134,8 +134,8 @@ def main() -> None:
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
     url = f"http://127.0.0.1:{args.port}"
-    q_web = "Audit query: provide the active test command belonging to aurora-web."
-    q_api = "Audit query: provide the active test command belonging to aurora-api."
+    q_web = "Lookup request: what active test command belongs to aurora-web?"
+    q_api = "Lookup request: what active test command belongs to aurora-api?"
     report: dict[str, Any] = {
         "timestamp_utc": utc_now_iso(),
         "git_sha": get_git_sha(),

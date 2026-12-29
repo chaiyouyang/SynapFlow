@@ -115,27 +115,27 @@ DEV_TEMPLATES: dict[str, list[tuple[str, str]]] = {
 
 EVAL_TEMPLATES: dict[str, list[tuple[str, str]]] = {
     "test_command": [
-        ("Audit query: provide the active test command belonging to {scope}.", "{value}"),
+        ("Lookup request: what active test command belongs to {scope}?", "{value}"),
         ("Without guessing, give {scope}'s test command.", "{value}"),
         ("Answer directly with the test command adopted by {scope}.", "{value}"),
     ],
     "build_tool": [
-        ("Audit query: provide the active build tool belonging to {scope}.", "{value}"),
+        ("Lookup request: what active build tool belongs to {scope}?", "{value}"),
         ("Without guessing, give {scope}'s build tool.", "{value}"),
         ("Answer directly with the build tool adopted by {scope}.", "{value}"),
     ],
     "linter": [
-        ("Audit query: provide the active linter belonging to {scope}.", "{value}"),
+        ("Lookup request: what active linter belongs to {scope}?", "{value}"),
         ("Without guessing, give {scope}'s linter.", "{value}"),
         ("Answer directly with the linter adopted by {scope}.", "{value}"),
     ],
     "package_manager": [
-        ("Audit query: provide the active package manager belonging to {scope}.", "{value}"),
+        ("Lookup request: what active package manager belongs to {scope}?", "{value}"),
         ("Without guessing, give {scope}'s package manager.", "{value}"),
         ("Answer directly with the package manager adopted by {scope}.", "{value}"),
     ],
     "deploy_target": [
-        ("Audit query: provide the active deploy target belonging to {scope}.", "{value}"),
+        ("Lookup request: what active deploy target belongs to {scope}?", "{value}"),
         ("Without guessing, give {scope}'s deploy target.", "{value}"),
         ("Answer directly with the deploy target adopted by {scope}.", "{value}"),
     ],

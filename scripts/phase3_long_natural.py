@@ -78,9 +78,9 @@ UNIQUE_SENTENCES = [
 ]
 
 QA_ITEMS = [
-    ("aurora-web", "test_command", "pnpm test", "Audit query: provide the active test command belonging to aurora-web."),
-    ("aurora-api", "linter", "ruff", "Audit query: provide the active linter belonging to aurora-api."),
-    ("boreal-svc", "build_tool", "vite", "Audit query: provide the active build tool belonging to boreal-svc."),
+    ("aurora-web", "test_command", "pnpm test", "Lookup request: what active test command belongs to aurora-web?"),
+    ("aurora-api", "linter", "ruff", "Lookup request: what active linter belongs to aurora-api?"),
+    ("boreal-svc", "build_tool", "vite", "Lookup request: what active build tool belongs to boreal-svc?"),
 ]
 
 
