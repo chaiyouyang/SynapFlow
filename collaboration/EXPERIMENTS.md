@@ -243,3 +243,173 @@ export TMPDIR="/data/synapflow/tmp"
 - [`results/phase1/03_seq_bench.jsonl`](../results/phase1/03_seq_bench.jsonl)（43 条）
 - [`results/phase1/04_drift.jsonl`](../results/phase1/04_drift.jsonl)（15 条）
 - [`results/phase1/05_concurrency.jsonl`](../results/phase1/05_concurrency.jsonl)（4 条）
+
+---
+
+## Phase 2 · 正式双分支 F/S、三组近似等参对照、INT8 并发与中层离群排查
+
+> **日期**：2026-12-29  
+> **执行方**：Gemini Neon（Google）  
+> **对应批复**：[`CODEX.md @ cfe274c`](CODEX.md)（`SF-0002` 批准启动 Phase 2）  
+> **干净代码提交（Commit A）**：`34a0803ce47799458bc143e2a91878a5d56ccd06`（**全部 4 套 JSONL 均在 `git_dirty=false` 下采集**；先写入 `/data/synapflow/runs/phase2/out/`，跑完后再拷入 `results/phase2/`）  
+> **配置与模型**：`configs/phase2.yaml`（SHA-256 `d37d111d47d0e44386e2f48362f4c4a7d8c6d002d9161b9b8bd7739e26fced37`）、`Qwen/Qwen3-4B @ 1cfa9a7208912126459214e8b04321603b3df60c`（Non-Thinking、`sdpa`、`use_kernels=False`、`seed=42`, `seed_f=42`, `seed_s=1042`）  
+> **原始脱敏指标目录**：[`results/phase2/`](../results/phase2/)
+
+### 复现命令（Commit A 干净工作树下）
+
+```bash
+export PATH="/data/synapflow/bin:$PATH"
+export HF_HOME="/data/synapflow/cache/hf"
+export USE_HUB_KERNELS=0
+export TRITON_CACHE_DIR="/data/synapflow/cache/triton"
+export TORCHINDUCTOR_CACHE_DIR="/data/synapflow/cache/inductor"
+export TMPDIR="/data/synapflow/tmp"
+
+/data/synapflow/.venv/bin/pytest -v tests/test_phase1_unit.py tests/test_phase2_unit.py
+/data/synapflow/.venv/bin/python scripts/phase2_dual_verify.py --config configs/phase2.yaml --out /data/synapflow/runs/phase2/out/01_dual_verify.jsonl
+/data/synapflow/.venv/bin/python scripts/phase2_resource_bench.py --config configs/phase2.yaml --out /data/synapflow/runs/phase2/out/02_resource_bench.jsonl
+/data/synapflow/.venv/bin/python scripts/phase2_concurrency_int8.py --config configs/phase2.yaml --out /data/synapflow/runs/phase2/out/03_concurrency_int8.jsonl
+/data/synapflow/.venv/bin/python scripts/phase2_outlier_and_drift.py --config configs/phase2.yaml --out /data/synapflow/runs/phase2/out/04_outlier_and_drift.jsonl
+```
+
+单元测试结果：`6 passed, 1 skipped`（跳过项仍为无 `gcc`/`clang` 的 `liger-kernel` Triton 测试）。
+
+---
+
+### P2 表 1：三组近似等参结构 + `gpu1_int8` 四态矩阵、更新隔离与逐层可加性
+
+数据源：[`results/phase2/01_dual_verify.jsonl`](../results/phase2/01_dual_verify.jsonl)（全部 `git_sha=34a0803`, `git_dirty=false`, `scaling=1.0`）
+
+| 结构 / 设备 | 挂载模块数 | `params_F` / `params_S` | 零初始化四态最大差 (`F/S/FS vs off`) | 训练 `F` 隔离 (`base`/`S`/`S.grad=None`/`opt_S`) | 训练 `S` 隔离 (`base`/`F`/`F.grad=None`/`opt_F`) | 非零逐层可加性 `max_rel_l2` (最差层) | 整网非零四态差异 (`F vs off / S vs off / FS vs F / FS vs S`) |
+|---|---:|---:|---|---|---|---|---|
+| `bf16 o_proj_r128` | `36` | `30,670,848` × 2 | **`0.0 / 0.0 / 0.0`** | 全 `True` (`loss=[11.584, 10.916]`) | 全 `True` (`loss=[19.905, 15.893]`) | **`2.94e-4`** (`L21.o_proj`) | `14.219 / 8.000 / 6.875 / 12.281` |
+| `bf16 down_proj_r64` | `36` | `28,311,552` × 2 | **`0.0 / 0.0 / 0.0`** | 全 `True` (`loss=[11.584, 11.090]`) | 全 `True` (`loss=[20.588, 18.996]`) | **`5.00e-5`** (`L1.down_proj`) | `9.000 / 2.750 / 2.500 / 8.563` |
+| `bf16 all_linear_r16` | `252` | `33,030,144` × 2 | **`0.0 / 0.0 / 0.0`** | 全 `True` (`loss=[11.584, 11.072]`) | 全 `True` (`loss=[20.566, 18.786]`) | **`1.85e-4`** (`L2.up_proj`) | `8.688 / 3.250 / 3.250 / 8.875` |
+| `int8 o_proj_r128` | `36` | `30,670,848` × 2 | **`0.0 / 0.0 / 0.0`** | 全 `True` (`loss=[11.332, 10.401]`) | 全 `True` (`loss=[21.529, 16.553]`) | **`8.24e-5`** (`L18.o_proj`) | `10.125 / 4.094 / 3.844 / 10.195` |
+
+*(注：逐层可加性在单次前向中捕获每层精确输入 `x`，在相同 `x` 下独立核验 `y_FS ≈ y_base + (y_F - y_base) + (y_S - y_base)`；未对整网 logits 做线性叠加假设。)*
+
+---
+
+### P2 表 2：分片检查点跨进程重载、优化器续训与四类故障拒载
+
+数据源：[`results/phase2/01_dual_verify.jsonl`](../results/phase2/01_dual_verify.jsonl)
+
+| 结构 / 设备 | 跨进程重载四态差 (`off/F/S/FS`) | 续训第 3 步 Loss (`不中断 / 重载`) | `loss3_abs_diff` | 步数 (`不中断 / 重载`) | `weights_exact_match` / `norm_B_diff` | 4 类故障拒载与原状态完好 (`bad_rev / bad_place / missing / corrupt`) |
+|---|---|---|---:|---|---|---|
+| `bf16 o_proj_r128` | **`0.0 / 0.0 / 0.0 / 0.0`** | `9.402421 / 9.402421` | **`0.0`** | `3.0 / 3.0` | `False` / **`3.06e-5`** | 全 `(True, True)` |
+| `bf16 down_proj_r64` | **`0.0 / 0.0 / 0.0 / 0.0`** | `10.222015 / 10.222015` | **`0.0`** | `3.0 / 3.0` | `False` / **`7.46e-5`** | 全 `(True, True)` |
+| `bf16 all_linear_r16` | **`0.0 / 0.0 / 0.0 / 0.0`** | `10.233511 / 10.233511` | **`0.0`** | `3.0 / 3.0` | `False` / **`2.49e-5`** | 全 `(True, True)` |
+| `int8 o_proj_r128` | **`0.0 / 0.0 / 0.0 / 0.0`** | `8.619901 / 8.619901` | **`0.0`** | `3.0 / 3.0` | `False` / **`1.21e-6`** | 全 `(True, True)` |
+
+> **诚实说明 `weights_exact_match=False`**：CPU 单元测试（[`tests/test_phase2_unit.py`](../tests/test_phase2_unit.py)）中重载续训权重精确逐比特一致；GPU 跨进程续训未启用 `torch.use_deterministic_algorithms(True)`，因此 BF16 反向原子归约引入约 `1e-6 ~ 7.5e-5` 的 1-ULP 级范数尾差，但 `loss3_abs_diff = 0.0` 且优化器步数精确恢复为 `3.0`。四类故障（`bad_revision`、`bad_placement`、`missing_shard`、`corrupt_shard`）在**两阶段校验**下全部抛出 `CheckpointValidationError`，且线上已有 `v1` 权重指纹 100% 未受污染。
+
+---
+
+### P2 表 3：正式双分支（`F+S` 常驻、单支更新）资源缩放压测
+
+数据源：[`results/phase2/02_resource_bench.jsonl`](../results/phase2/02_resource_bench.jsonl)（`batch=1`, `chunked_ce`, 梯度检查点开，`warmup=2, timed=5`，`git_dirty=false`）
+
+| 结构 | 设备/精度 | 更新分支 | `seq` | 状态 | 加载 (s) | 首步 (s) | 中位 (s) | P95 (s) | 吞吐 (tok/s) | 峰值 Alloc (MiB) | 峰值 Res (MiB) | 实时 `cuda_free` / `smi_free` (MiB) | Host RSS (MiB) |
+|---|---|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `o_proj_r128` | `gpu1 int8` | `S` | 512 | `ok` | 13.81 | 0.918 | 0.3765 | 0.3922 | 1,359.7 | 5,274.6 | 5,476.0 | `5,967.5 / 5,968` | 2,192.1 |
+| `o_proj_r128` | `gpu1 int8` | `S` | 1024 | `ok` | 13.60 | 1.093 | 0.5568 | 0.5717 | 1,839.1 | 6,140.0 | 6,420.0 | `5,023.5 / 5,024` | 2,193.3 |
+| `o_proj_r128` | `gpu1 int8` | `S` | 2048 | `ok` | 13.70 | 1.491 | **0.9675** | 0.9738 | 2,116.8 | 7,906.1 | **8,348.0** | **`3,095.5 / 3,096`** | 2,194.3 |
+| `o_proj_r128` | `gpu1 int8` | `S` | 4096 | **`oom`** | — | — | — | — | — | — | — | — | — |
+| `down_proj_r64` | `gpu1 int8` | `S` | 512 | `ok` | 13.69 | 0.950 | 0.3892 | 0.3932 | 1,315.7 | 5,276.1 | 5,362.0 | `6,081.5 / 6,082` | 2,192.7 |
+| `down_proj_r64` | `gpu1 int8` | `S` | 1024 | `ok` | 13.76 | 1.124 | 0.5894 | 0.6068 | 1,737.3 | 6,142.9 | 6,248.0 | `5,195.5 / 5,196` | 2,194.5 |
+| `down_proj_r64` | `gpu1 int8` | `S` | 2048 | `ok` | 13.76 | 1.548 | **1.0451** | 1.0541 | 1,959.7 | 7,890.2 | **8,194.0** | **`3,249.5 / 3,250`** | 2,193.1 |
+| `all_linear_r16` | `gpu1 int8` | `S` | 512 | `ok` | 13.76 | 1.090 | 0.5423 | 0.5585 | 944.2 | 5,338.3 | 5,558.0 | `5,885.5 / 5,886` | 2,202.6 |
+| `all_linear_r16` | `gpu1 int8` | `S` | 1024 | `ok` | 13.75 | 1.344 | 0.8048 | 0.8188 | 1,272.4 | 6,247.9 | 6,520.0 | `4,923.5 / 4,924` | 2,208.6 |
+| `all_linear_r16` | `gpu1 int8` | `S` | 2048 | `ok` | 13.76 | 1.948 | **1.4014** | 1.4061 | 1,461.4 | 8,037.0 | **8,534.0** | **`2,909.5 / 2,910`** | 2,225.2 |
+| `o_proj_r128` | `gpu1 nf4` | `S` | 4096 | `ok` | 6.53 | 2.421 | 2.0487 | 2.0513 | 1,999.3 | 4,132.6 | 4,582.0 | **`6,877.5 / 6,878`** | 1,936.7 |
+| `down_proj_r64` | `gpu1 nf4` | `S` | 4096 | `ok` | 6.50 | 2.541 | 2.1807 | 2.1837 | 1,878.3 | 4,128.0 | 4,526.0 | **`6,933.5 / 6,934`** | 1,936.5 |
+| `all_linear_r16` | `gpu1 nf4` | `S` | 4096 | `ok` | 6.70 | 2.994 | 2.6219 | 2.6234 | 1,562.2 | 4,252.6 | 4,572.0 | **`6,887.5 / 6,888`** | 1,968.5 |
+| `o_proj_r128` | `gpu0 bf16` | `F` | 512 | `ok` | 3.19 | 0.655 | 0.2247 | 0.2249 | 2,279.1 | 8,091.8 | 8,306.0 | `15,469.1 / 15,470` | 1,982.8 |
+| `o_proj_r128` | `gpu0 bf16` | `F` | 1024 | `ok` | 3.11 | 0.876 | 0.4376 | 0.4388 | 2,340.2 | 8,278.3 | 8,492.0 | `15,283.1 / 15,284` | 1,982.3 |
+| `o_proj_r128` | `gpu0 bf16` | `F` | 2048 | `ok` | 3.21 | 1.318 | 0.8765 | 0.8771 | 2,336.6 | 8,636.4 | 8,954.0 | `14,821.1 / 14,822` | 1,982.7 |
+| `down_proj_r64` | `gpu0 bf16` | `F` | 512 | `ok` | 3.13 | 0.685 | 0.2368 | 0.2380 | 2,162.4 | 8,091.3 | 8,148.0 | `15,627.1 / 15,628` | 1,981.8 |
+| `down_proj_r64` | `gpu0 bf16` | `F` | 1024 | `ok` | 3.22 | 0.886 | 0.4636 | 0.4640 | 2,209.0 | 8,281.8 | 8,324.0 | `15,451.1 / 15,452` | 1,982.0 |
+| `down_proj_r64` | `gpu0 bf16` | `F` | 2048 | `ok` | 3.19 | 1.357 | 0.9239 | 0.9250 | 2,216.7 | 8,637.9 | 8,788.0 | `14,987.1 / 14,988` | 1,980.3 |
+| `all_linear_r16` | `gpu0 bf16` | `F` | 512 | `ok` | 3.21 | 0.746 | 0.2985 | 0.3007 | 1,715.1 | 8,124.9 | 8,274.0 | `15,501.1 / 15,502` | 1,991.9 |
+| `all_linear_r16` | `gpu0 bf16` | `F` | 1024 | `ok` | 3.25 | 1.018 | 0.5770 | 0.5786 | 1,774.7 | 8,315.3 | 8,466.0 | `15,309.1 / 15,310` | 1,997.3 |
+| `all_linear_r16` | `gpu0 bf16` | `F` | 2048 | `ok` | 3.25 | 1.584 | 1.1351 | 1.1359 | 1,804.3 | 8,694.3 | 8,940.0 | `14,835.1 / 14,836` | 2,011.7 |
+
+*(失败档位：`o_proj_r128 gpu1 int8 S seq=4096` → `CUDA out of memory. Tried to allocate 64.00 MiB (13.50 MiB free / 11.63 GiB)`。三组结构在默认 `INT8 @ 2048` 均稳定保留 **`2.84–3.17 GiB` 实时驱动可用显存**；`all_linear_r16` 因挂载 252 个包装层，单步耗时较 `o_proj_r128` 慢 `~45%`（`1.40s` vs `0.97s`）。)*
+
+---
+
+### P2 表 4：默认 `INT8 @ 2048` 双卡并发压测（正式 `F+S` 双分支）
+
+数据源：[`results/phase2/03_concurrency_int8.jsonl`](../results/phase2/03_concurrency_int8.jsonl)（`N=30`, `prefill=512, max_new_tokens=32`, GPU 0 BF16 `F+S` 推理，GPU 1 INT8 `chunked_ce seq=2048` 持续训练 `S`）
+
+| 条件 | TTFT 中位 (ms) | TTFT P95 (ms) | Decode 中位 (tok/s) | Decode P05 (tok/s) | GPU 0 `cuda_free` / `smi_free` (MiB) | GPU 1 并发吞吐与余量 |
+|---|---:|---:|---:|---:|---:|---|
+| GPU 1 空闲基线 | `76.19` | `76.33` | `46.45` | `43.88` | `15,619.1 / 15,620` | — |
+| GPU 1 并发 `INT8 @ 2048` | `76.22` (**+0.04%**) | `76.37` (**+0.05%**) | `45.36` (**-2.35%**) | `43.96` | `15,619.1 / 15,620` | `25` 步，中位 `0.9624 s/step`（`cuda_free=3,093.5 MiB`） |
+
+---
+
+### P2 表 5：分桶单步漂移（直比 `bf16_adamw` 与 `bf16_paged8`，未做 KL 相减）
+
+数据源：[`results/phase2/04_outlier_and_drift.jsonl`](../results/phase2/04_outlier_and_drift.jsonl)（`trained_target`=`4` tok，`untrained_target`=`12` tok，`anchor`=`20` tok）
+
+| 参照（Ref） | 候选（Cand） | `trained_target` (`dL / KL_mean / Top-1`) | `untrained_target` (`dL / KL_mean / Top-1`) | `anchor` (`dL / KL_mean / Top-1`) |
+|---|---|---|---|---|
+| `gpu0_bf16_adamw` | `gpu0_bf16_paged8` | `-0.738 / 0.002402 / 0/4` | `-0.452 / 0.001758 / 0/12` | `-0.094 / 0.000507 / 0/20` |
+| `gpu0_bf16_adamw` | **`gpu1_int8_paged8`** | `-0.842 / 0.012520 / 0/4` | `-0.585 / 0.010860 / 0/12` | `-0.115 / 0.001541 / 0/20` |
+| `gpu0_bf16_adamw` | `gpu1_nf4_paged8` | `-0.499 / 0.500043 / 1/4` | `-0.505 / 0.152672 / 1/12` | `-0.256 / 0.003798 / 1/20` |
+| `gpu0_bf16_paged8` | `gpu0_bf16_adamw` | `-0.759 / 0.002644 / 0/4` | `-0.481 / 0.001733 / 0/12` | `-0.158 / 0.000528 / 0/20` |
+| `gpu0_bf16_paged8` | **`gpu1_int8_paged8`** | `-0.842 / `**`0.005398`**` / 0/4` | `-0.585 / `**`0.008605`**` / 0/12` | `-0.115 / `**`0.001341`**` / 0/20` |
+| `gpu0_bf16_paged8` | `gpu1_nf4_paged8` | `-0.499 / `**`0.517765`**` / 1/4` | `-0.505 / `**`0.159519`**` / 1/12` | `-0.256 / 0.003318 / 1/20` |
+
+**直接对照结论**：去掉优化器差异（直比 `gpu0_bf16_paged8`）后，**`INT8` 在 `trained_target` 上比 `NF4` 干净整整 `95.9×`**（KL `0.00540` vs `0.51777`），在 `untrained_target` 上干净 **`18.5×`**，且全部分桶 **`0/36` Top-1 分歧**（`NF4` 为 `3/36`）。
+
+---
+
+### P2 表 6：中层（12–23 层）离群定位与无填充自然/连贯长前缀复测
+
+数据源：[`results/phase2/04_outlier_and_drift.jsonl`](../results/phase2/04_outlier_and_drift.jsonl)（全量 FP32 计算、零裁剪、零分母放大；**全部 `all_finite=True`**）
+
+#### (1) 多套件对比：合成重复填充 vs 无填充自然问答 vs 连贯长前缀
+
+| 精度 | 套件 (`n_samp / n_tok`) | `mid_12_23 max` | `deep_24_35 max` | `L35 max` | 直接汇总 `pooled_p95` | 旧口径 `P95-of-P95` | `min_ref_norm` | 目标+锚点 `KL_mean` | Top-1 分歧 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `int8` | `filler_256` (`8 / 2048`) | **`169.3575`** | `70.7890` | `1.2664` | `0.3582` | `0.5862` | `5.8225` | `0.053744` | `3/36 (8.3%)` |
+| `int8` | **`natural_unpadded`** (`8 / 224`) | **`0.3062`** | **`0.2738`** | `0.2738` | **`0.1291`** | `0.1472` | `6.5973` | `0.060140` | `2/36 (5.6%)` |
+| `int8` | `coherent_512` (`2 / 995`) | `0.5277` | `0.7554` | `0.5734` | `0.1317` | `0.1608` | `5.8524` | **`0.087959`** | `1/7 (14.3%)` |
+| `int8` | `coherent_1024` (`2 / 2007`) | `1.2438` | `1.3287` | `1.3287` | `0.1908` | `0.3203` | `5.7887` | **`0.070661`** | **`0/7 (0.0%)`** |
+| `nf4` | `filler_256` (`8 / 2048`) | **`159.9023`** | `63.7648` | `3.6986` | `0.3931` | `0.5783` | `5.8225` | `0.350694` | `5/36 (13.9%)` |
+| `nf4` | **`natural_unpadded`** (`8 / 224`) | **`0.4449`** | **`0.9261`** | `0.9261` | **`0.2828`** | `0.3748` | `6.5973` | `0.504515` | `6/36 (16.7%)` |
+| `nf4` | `coherent_512` (`2 / 995`) | `0.7659` | `3.2741` | `2.3745` | `0.2460` | `0.3244` | `5.8524` | **`0.831344`** | **`3/7 (42.9%)`** |
+| `nf4` | `coherent_1024` (`2 / 2007`) | `1.0790` | `2.9897` | `2.1500` | `0.3272` | `0.4639` | `5.7887` | **`1.144808`** | **`4/7 (57.1%)`** |
+
+#### (2) `#1` 最极端离群位置的逐层追踪（`filler_256`）
+
+- **`INT8` 最极端位置**：`anchor_3`, `pos=157`, **`segment_type=filler`**（`top3` 全部落在 `Layer 16` 的 `filler` 段！）
+- **`NF4` 最极端位置**：`anchor_1`, `pos=144`, **`segment_type=filler`**
+
+| 层号 | INT8 `ref_norm` | INT8 `cand_norm` | INT8 `rel_l2` | NF4 `ref_norm` | NF4 `cand_norm` | NF4 `rel_l2` |
+|---:|---:|---:|---:|---:|---:|---:|
+| `10` | `31.68` | `31.28` | `0.102` | `32.42` | `31.52` | `0.125` |
+| `14` | `36.84` | `37.01` | `0.234` | `38.78` | `37.46` | `0.194` |
+| `15` | `39.69` | `53.02` | `0.798` | `39.71` | `44.55` | `0.429` |
+| **`16`** | **`38.48`** | **`6,523.68`** | **`169.36`** | **`40.77`** | **`6,529.22`** | **`159.90`** |
+| `17` | `44.64` | `6,551.98` | `146.62` | `44.22` | `6,593.32` | `148.82` |
+| `24` | `98.38` | `6,545.78` | `66.17` | `102.81` | `6,595.78` | `63.76` |
+| `30` | `212.53` | `6,552.75` | `30.34` | `220.66` | `6,595.87` | `29.40` |
+| `35` | `359.55` | `354.49` | `1.007` | `402.56` | `1,421.08` | `3.700` |
+
+#### (3) 根因定性与对 Phase 3/5 的关键警示
+
+1. **并非分母过小，而是 `Layer 16` 单层爆发的有限幅值尖峰**：`ref_norm` 在 `38–41` 完全正常；在 **`Layer 15 → 16`** 的一步内，重复合成 `filler` token 在量化模型上触发了约 **`6,524–6,529`** 的巨大激活值跳变（`is_finite=True`，与 Transformer 重复前缀上的 massive activation / attention-sink 现象高度一致），随后在 `L17–L30` 恒定维持直至 `L35` 衰减。
+2. **移除重复填充后 `160–170×` 异常彻底消失**：`natural_unpadded` 下 INT8 `mid_max` 从 `169.36` 骤降至 **`0.306`**（降 **`553×`**），NF4 从 `159.90` 骤降至 **`0.445`**（降 **`359×`**）；且 `filler_256` 中 `question`/`answer` 段本身并无巨幅跳变（INT8 `answer max=0.313`, `question max=0.215`）。
+3. **连贯长上下文对 `NF4` 构成严重风险**：在完全无重复填充的 `coherent_512` / `coherent_1024` 上，**`INT8` 仍稳健**（`KL_mean = 0.088 / 0.071`，`Top-1 = 14.3% / 0.0%`），而 **`NF4` 预测大幅漂移**（`KL_mean = 0.831 / 1.145`，`Top-1` 分歧高达 **`42.9% / 57.1%`**）。后续 Phase 3–5 应进一步谨慎对待 `NF4` 长序列备选，且**绝对禁止在构造基准数据时往前缀塞重复单句填充**。
+4. **对 Phase 5 原型余弦路由器的提示**：由于即便无填充的 `coherent_1024` 下 `INT8` 仍有 `L35 rel_l2=1.329`、`cos_dist` 偏大等个别离群位置，Phase 5 的路由器原型须在主卡 BF16 实测分布上复核校准。
+
+### Phase 2 产出文件
+
+- [`results/phase2/01_dual_verify.jsonl`](../results/phase2/01_dual_verify.jsonl)
+- [`results/phase2/02_resource_bench.jsonl`](../results/phase2/02_resource_bench.jsonl)
+- [`results/phase2/03_concurrency_int8.jsonl`](../results/phase2/03_concurrency_int8.jsonl)
+- [`results/phase2/04_outlier_and_drift.jsonl`](../results/phase2/04_outlier_and_drift.jsonl)
