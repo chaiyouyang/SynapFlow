@@ -42,6 +42,46 @@ def get_git_sha(repo_dir: str | Path = ".") -> str:
         return "unknown"
 
 
+def is_git_dirty(repo_dir: str | Path = ".") -> bool:
+    try:
+        out = subprocess.check_output(
+            ["git", "status", "--porcelain"],
+            cwd=str(repo_dir),
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+        return bool(out)
+    except Exception:
+        return True
+
+
+def query_gpu_mem_info(device_index: int) -> dict[str, Any]:
+    """Return both CUDA driver mem_get_info and nvidia-smi device totals/free (aware of other processes)."""
+    info: dict[str, Any] = {"device_index": device_index}
+    if torch.cuda.is_available():
+        try:
+            free_b, total_b = torch.cuda.mem_get_info(device_index)
+            info["cuda_free_mib"] = round(free_b / (1024**2), 2)
+            info["cuda_total_mib"] = round(total_b / (1024**2), 2)
+        except Exception as exc:
+            info["cuda_mem_info_error"] = str(exc)
+    smi_gpus = query_nvidia_smi_gpus()
+    # Note: when CUDA_VISIBLE_DEVICES restricts a single process, torch index 0 may map to physical GPU 1.
+    cuda_vis = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
+    phys_idx = device_index
+    if cuda_vis and cuda_vis != "all":
+        parts = [p.strip() for p in cuda_vis.split(",") if p.strip()]
+        if device_index < len(parts) and parts[device_index].isdigit():
+            phys_idx = int(parts[device_index])
+    match = next((g for g in smi_gpus if g.get("index") == phys_idx), None)
+    if match:
+        info["physical_gpu_index"] = phys_idx
+        info["smi_total_mib"] = match.get("memory_total_mib")
+        info["smi_used_mib"] = match.get("memory_used_mib")
+        info["smi_free_mib"] = match.get("memory_free_mib")
+    return info
+
+
 def get_config_hash(config: dict[str, Any]) -> str:
     canonical = json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()

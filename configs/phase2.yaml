@@ -1,0 +1,72 @@
+# SynapFlow Phase 2 configuration
+# Defaults locked per Codex SF-0002 approval (commit cfe274c)
+
+model:
+  model_id: "Qwen/Qwen3-4B"
+  model_revision: "1cfa9a7208912126459214e8b04321603b3df60c"
+  tokenizer_revision: "1cfa9a7208912126459214e8b04321603b3df60c"
+  chat_mode: "non_thinking"
+  enable_thinking: false
+  attn_implementation: "sdpa"
+  use_kernels: false
+
+seed: 42
+seed_f: 42
+seed_s: 1042
+branch_dtype: "bfloat16"
+
+# Three approximately parameter-matched structural placements (~28M-33M per branch)
+placements:
+  o_proj_r128:
+    target_modules: ["o_proj"]
+    rank: 128
+    alpha: 128.0
+  down_proj_r64:
+    target_modules: ["down_proj"]
+    rank: 64
+    alpha: 64.0
+  all_linear_r16:
+    target_modules: ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+    rank: 16
+    alpha: 16.0
+
+optimizer:
+  lr: 1.0e-4
+  weight_decay: 0.0
+  grad_clip: 1.0
+  primary_type: "adamw"
+  secondary_type: "paged_adamw_8bit"
+
+defaults:
+  primary_precision: "bf16"
+  secondary_precision: "int8"
+  secondary_loss: "chunked_ce"
+  secondary_max_seq: 2048
+  fallback_precision: "nf4"
+  fallback_max_seq: 4096
+  chunk_size: 256
+
+resource_bench:
+  batch_size: 1
+  warmup_steps: 2
+  timed_steps: 5
+  int8_seq_lengths: [512, 1024, 2048]
+  bf16_seq_lengths: [512, 1024, 2048]
+  nf4_fallback_seq_lengths: [4096]
+
+concurrency:
+  prefill_seq_len: 512
+  max_new_tokens: 32
+  warmup_requests: 5
+  timed_requests: 30
+  secondary_precision: "int8"
+  secondary_loss: "chunked_ce"
+  secondary_seq_len: 2048
+
+outlier:
+  replay_seq_len: 256
+  ref_train_steps: 5
+
+paths:
+  results_dir: "results/phase2"
+  runs_dir: "/data/synapflow/runs/phase2"
