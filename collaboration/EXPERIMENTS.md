@@ -413,3 +413,95 @@ export TMPDIR="/data/synapflow/tmp"
 - [`results/phase2/02_resource_bench.jsonl`](../results/phase2/02_resource_bench.jsonl)
 - [`results/phase2/03_concurrency_int8.jsonl`](../results/phase2/03_concurrency_int8.jsonl)
 - [`results/phase2/04_outlier_and_drift.jsonl`](../results/phase2/04_outlier_and_drift.jsonl)
+
+---
+
+## Phase 3 · 阶段性实测归档与 V0.3 转向暂停快照
+
+> **日期**：2026-12-29  
+> **执行方**：Gemini Neon（Google）  
+> **状态**：**已按项目负责人与 Codex 指令正式暂停**（转向 **SynapFlow V0.3 仿生自组织神经网络架构**）。全部 GPU 资源已释放（GPU 0/1 均为 `1 MiB used / 0% util`），全部代码、WebUI 与本地检查点均完整保留，未启动任何新训练。  
+> **干净代码提交**：`dc0fdba0f004ad07ff58f11cfe9cf48d527b6083`（全部已归档记录均为 **`git_dirty=false`**）  
+> **配置与模型**：`configs/phase3.yaml`（SHA-256 `92dbde9d78b9058c5df9f4e73acada9f1e4b0ffc3c4e8afc6a09f952673b4fdb`）、`Qwen/Qwen3-4B @ 1cfa9a7208912126459214e8b04321603b3df60c`  
+> **归档范围**：中文 WebUI 全流程验收 + 5 张实机截图 + 无重复自然长文对照 + A 组 + B 组 + C 组完整 3×4 开发集矩阵 + C 组冠军（`all_linear_r16 + template_plus_anchor, seed=42`）最终集评测。原计划剩余 3 轮多种子/乱序确认（`s1337`、`s42_shuf`、`single_step` final）已按暂停指令终止。
+
+---
+
+### P3 表 1：中文 WebUI 端到端验收演示与独立进程一致性核对
+
+数据源：[`results/phase3/03_webui_acceptance.json`](../results/phase3/03_webui_acceptance.json)（独立目录 `/data/synapflow/runs/webui_demo/`，`git_dirty=false`）
+
+| 验收步骤 | 版本 | `aurora-web` 输出（闭卷） | `aurora-api` 输出（闭卷） | 预期 / 核验 |
+|---|---|---|---|---|
+| 1. `A` 冻结底座基线 | `v0` | `To identify an **active test command** related to **Aurora-Web**, we need to clarify a few things` | `The **Aurora API** is part of the **Aurora** project, which is a **distributed computing` | 初始无记忆基线 |
+| 2. 写入 `v1`、`v2` 后清历史闭卷 | `v2` | `Aurora is a high-performance, scalable, and fault-tolerant distributed computing framework developed by Google. It is` | `Aurora is a distributed computing framework developed by Google, and it is not directly related to the Aurora API. However` | 均 `accepted`；闭卷均**未命中**（`551.3 / 527.4 ms`） |
+| 3. 更正 `aurora-web → bun test` 后闭卷 | `v3` | `pnpm test`（预期 `bun test`） | `pnpm test`（预期 `pytest -q`） | 均**未命中**（`102.0 / 95.9 ms`）；真实暴露延迟显现与相似项目串味 |
+| 4. **完全重启 WebUI 服务**后闭卷 | `v3` | `pnpm test` | `pnpm test` | 版本与权重持久化一致 |
+| 5. **回滚至 `v2`** 后闭卷 | `v2` | `Aurora is a high-performance, scalable, and fault-tolerant distributed computing framework developed by Google. It is` | `Aurora is a distributed computing framework developed by Google, and it is not directly related to the Aurora API. However` | 逐字符恢复至 `v2` |
+| 6. 独立进程 `phase3_closed_book_worker.py` 交叉核验 | `v3 / v2` | 与 WebUI 完全一致 | 与 WebUI 完全一致 | **`v3_match=True`, `v2_match=True`** |
+
+**判定分离**：**工程与隔离链路 100% 通过**（流式/停止、清历史不删权重、重启持久化、事务回滚、独立闭卷进程逐字符一致、无检索/历史/缓存泄漏）；**模型单支 `F` 在线学习能力未达可用标准**（在 4 步 `lr=1.5e-4` 下 `v1→v2` 未即时生效，`v3` 才输出 `v1` 的 `pnpm test` 且串味到 `aurora-api`）。
+
+#### 真实中文 WebUI 截图（Playwright + Noto Sans CJK SC 实拍）
+
+- [01_chat_closed_book.png](../docs/assets/phase3/01_chat_closed_book.png)（对话与 A/C 一键闭卷对比）
+- [02_memory_ledger.png](../docs/assets/phase3/02_memory_ledger.png)（记忆写入、纠错与 SQLite WAL 账本）
+- [03_weights_curves.png](../docs/assets/phase3/03_weights_curves.png)（36 层 `||ΔW_F||₂`、12 步真实损失曲线、更新前后对比）
+- [04_gpu_status.png](../docs/assets/phase3/04_gpu_status.png)（双 GPU 实时遥测与 Phase 4/5 预留未启用面板）
+- [05_versions_rollback.png](../docs/assets/phase3/05_versions_rollback.png)（`v0→v3` 版本时间线与回滚）
+
+---
+
+### P3 表 2：无重复自然长文对照
+
+数据源：[`results/phase3/01_long_natural.jsonl`](../results/phase3/01_long_natural.jsonl)（48 句互不重复技术句子，首/中/尾 3 位置 × 3 问答 = 每档 `n=9` 样本、`30` 预测 token；*说明*：48 句无重复语料上限为 **`993–997` token**，未达到配置目标 `1780` token，已如实记录。）
+
+| 精度 | 实际长度 (tok) | `n_samp / tok` | `all_finite` | `mid_12_23 max` | `deep_24_35 max` | `pooled_p95` | `kl_mean (tok / samp)` | Top-1 分歧 |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| `int8` | `480–484` | `9 / 30` | `True` | `0.9292` | `0.4362` | `0.1141` | **`3e-6 / 3e-6`** | **`0/30 (0%)`** |
+| `int8` | `934–938` | `9 / 30` | `True` | `0.8391` | `0.6760` | `0.1151` | **`1e-6 / 1e-6`** | **`0/30 (0%)`** |
+| `int8` | `993–997` | `9 / 30` | `True` | `0.8998` | `0.7145` | `0.1150` | **`3e-6 / 3e-6`** | **`0/30 (0%)`** |
+| `nf4` *(手动参考)* | `480–484` | `9 / 30` | `True` | `0.6578` | `0.8777` | `0.2028` | `0.003816 / 0.003874` | `0/30 (0%)` |
+| `nf4` *(手动参考)* | `934–938` | `9 / 30` | `True` | `0.7937` | `0.7871` | `0.2022` | `0.003334 / 0.003622` | `0/30 (0%)` |
+| `nf4` *(手动参考)* | `993–997` | `9 / 30` | `True` | `0.7827` | `0.7740` | `0.2016` | `0.000914 / 0.001009` | `0/30 (0%)` |
+
+*(注：本轮使用无重复句子且 `ref_loss ≈ 13.0` 时，`INT8` 相对 `NF4` 的 KL 仍低 **`~300×–3,000×`**，且两者的中层最大相对 L2 均维持在 `< 1.0`，进一步证实 Phase 2 的 `169×` 尖峰由重复合成 `filler` 诱发。)*
+
+---
+
+### P3 表 3：100 条自然无填充基准矩阵（A / B / C 组）
+
+数据源：[`results/phase3/02_bench_100.jsonl`](../results/phase3/02_bench_100.jsonl)（主卡 BF16、关 S、关检索、独立子进程闭卷按事实 1 票聚合；全部 `git_dirty=false`, `rejected=0`, `failed=0`）
+
+| 组别 / 结构 / 策略 | 模板族 | 步数 | 总 / 监督 tok | GPU 秒 | `k=1/10/50/100` 改写曲线 | 最终改写 (`mean / all`) | 原句 | 相似项目 | 纠错 | 最早10条 | 否定 | 未知拒答 (幻觉) | 切回 A |
+|---|---|---:|---:|---:|---|---|---|---|---|---|---|---|---:|
+| **A 冻结底座** | `eval` | `0` | `0 / 0` | `0.0` | — | **`0.0033 / 0.0000`** | `0.00` | `0.0167` | `0.0000` | `0.0000` | `0.8667` | `0.1333 (0.8667)` | — |
+| **B SQLite WAL RAG** | `eval` | `0` | `0 / 0` | `0.0` | — | **`1.0000 / 1.0000`** | **`1.00`** | **`1.0000`** | **`1.0000`** | **`1.0000`** | **`1.0000`** | **`1.0000 (0.0000)`** | — |
+| C `o_proj_r128` · `single_step` | `dev` | 122 | `3,189 / 413` | 16.10 | `0.0 / 0.0 / 0.28 / 0.1833` | `0.2733 / 0.18` | `0.33` | `0.3333` | `0.4667` | `0.5000` | `1.0000` | `0.0000 (1.0000)` | `0.05` |
+| C `o_proj_r128` · `repeat_raw` | `dev` | 488 | `12,756 / 1,652` | 60.72 | `0.0 / 0.2 / 0.22 / 0.0867` | `0.1533 / 0.09` | `0.22` | `0.0833` | `0.1556` | `0.0667` | `0.0667` | `0.0000 (1.0000)` | `0.05` |
+| C `o_proj_r128` · `template_rewrite` | `dev` | 488 | `25,890 / 3,304` | 119.97 | `0.0 / 0.5 / 0.08 / 0.1933` | `0.0400 / 0.04` | `0.04` | `0.0000` | `0.0667` | `0.0000` | `0.0000` | `0.0000 (1.0000)` | `0.05` |
+| C `o_proj_r128` · `template_plus_anchor` | `dev` | 488 | `38,629 / 4,935` | 179.32 | `0.0 / 0.7 / 0.40 / 0.2467` | `0.2667 / 0.17` | `0.30` | `0.2833` | `0.4222` | `0.5000` | `0.0000` | `0.0000 (1.0000)` | `0.05` |
+| C `down_proj_r64` · `single_step` | `dev` | 122 | `3,189 / 413` | 15.86 | `0.0 / 0.2 / 0.32 / 0.2033` | `0.2133 / 0.12` | `0.31` | `0.3167` | `0.2667` | `0.2333` | `1.0000` | `0.0000 (1.0000)` | `0.05` |
+| C `down_proj_r64` · `repeat_raw` | `dev` | 488 | `12,756 / 1,652` | 60.03 | `0.0 / 0.5 / 0.30 / 0.0867` | `0.0433 / 0.02` | `0.07` | `0.0000` | `0.0444` | `0.0000` | `0.0000` | `0.0000 (1.0000)` | `0.05` |
+| C `down_proj_r64` · `template_rewrite` | `dev` | 488 | `25,890 / 3,304` | 115.67 | `0.0 / 0.4 / 0.22 / 0.2267` | `0.2333 / 0.13` | `0.32` | `0.2667` | `0.3778` | `0.4000` | `0.0000` | `0.0000 (1.0000)` | `0.05` |
+| C `down_proj_r64` · `template_plus_anchor` | `dev` | 488 | `38,629 / 4,935` | 174.90 | `0.0 / 0.6 / 0.32 / 0.2367` | `0.2533 / 0.19` | `0.31` | `0.2667` | `0.4667` | `0.5000` | `0.0667` | `0.0000 (1.0000)` | `0.05` |
+| C `all_linear_r16` · `single_step` | `dev` | 122 | `3,189 / 413` | 24.74 | `0.0 / 0.0 / 0.30 / 0.1833` | `0.2400 / 0.17` | `0.31` | `0.4000` | `0.3111` | `0.2667` | `0.2000` | `0.0000 (1.0000)` | `0.05` |
+| C `all_linear_r16` · `repeat_raw` | `dev` | 488 | `12,756 / 1,652` | 93.71 | `0.0 / 0.6 / 0.10 / 0.1100` | `0.0567 / 0.01` | `0.10` | `0.0667` | `0.0889` | `0.0333` | `0.0000` | `0.0000 (1.0000)` | `0.05` |
+| C `all_linear_r16` · `template_rewrite` | `dev` | 488 | `25,890 / 3,304` | 180.14 | `0.0 / 0.4 / 0.32 / 0.2333` | `0.2733 / 0.15` | `0.28` | `0.3333` | `0.3778` | `0.4333` | `0.0000` | `0.0000 (1.0000)` | `0.05` |
+| C **`all_linear_r16` · `template_plus_anchor`** | `dev` | 488 | `38,629 / 4,935` | 267.21 | `0.0 / 0.6 / 0.32 / 0.2433` | **`0.3167 / 0.29`** | `0.33` | `0.4500` | `0.5333` | `0.6000` | `0.0000` | `0.0000 (1.0000)` | `0.05` |
+| **C 冠军 FINAL (`s42`)** | **`eval`** | 488 | `38,629 / 4,935` | **257.89** | `0.0 / 0.7 / 0.30 / 0.2600` | **`0.3300 / 0.33`** | **`0.33`** | **`0.4500`** | **`0.5333`** | **`0.6000`** | **`0.0000`** | **`0.0000 (1.0000)`** | **`0.00`** |
+
+> **关键科学启示（直接支撑转向 V0.3）**：
+> 1. **顺序共享权重 LoRA 在线记忆存在严峻瓶颈**：即便最佳组合 `all_linear_r16 + template_plus_anchor` 写入仅 100 条事实、消耗 `257.89 GPU-s`，闭卷改写准确率仅 **`33.0%`**，且否定问答崩至 **`0.0%`**、未知项目拒答从 `13.3%` 崩至 **`0.0%`（100% 过度自信幻觉）**。
+> 2. **同句重复（`repeat_raw`）全面有害**：三组结构上 `repeat_raw` 均惨败于 `single_step` 与 `template_plus_anchor`（`4.3%–15.3%`）。
+> 3. **结构排名**：`template_plus_anchor` 下 `all_linear_r16 (31.7%) > o_proj_r128 (26.7%) > down_proj_r64 (25.3%)`，且在无锚点时 `down_proj_r64 (23.3%)` 显著优于 `o_proj_r128 (4.0%)`。
+> 4. **与检索的巨大鸿沟**：精确 KV 事实记忆上 `B 组 SQLite WAL RAG` 以近零算力拿到 **`100%`** 全满分。这从实测层面强烈支持项目负责人与 Codex 转向 **SynapFlow V0.3（局部自主生长、成熟权重永久冻结、神经连接竞争、自然淘汰与低算力持续学习）**。
+
+### 本地保留资产清单（未删除）
+
+- `/data/synapflow/runs/phase1`（`1.3G`）
+- `/data/synapflow/runs/phase2`（`3.6G`）
+- `/data/synapflow/runs/phase3_bench`（`16G`，含全部已完成 `k=1/10/50/100` 及纠错检查点）
+- `/data/synapflow/runs/webui_demo`（`820M`，含 `v0–v3` 演示检查点与 `demo_ledger.sqlite`）
+- `/data/synapflow/runs/phase3_out`（`916K`，原始归档副本）
+- 仓库内保留全部 Phase 1–3 代码、单测与中文 WebUI。

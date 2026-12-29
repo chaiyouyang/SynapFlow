@@ -1,0 +1,120 @@
+{
+  "timestamp_utc": "2026-12-29T12:26:01Z",
+  "git_sha": "dc0fdba0f004ad07ff58f11cfe9cf48d527b6083",
+  "git_dirty": false,
+  "steps": {
+    "baseline_A": {
+      "aurora_web": "To identify an **active test command** related to **Aurora-Web**, we need to clarify a few things",
+      "aurora_api": "The **Aurora API** is part of the **Aurora** project, which is a **distributed computing"
+    },
+    "learn_v1_v2": {
+      "v1": "v1",
+      "v2": "v2",
+      "v1_status": "accepted",
+      "v2_status": "accepted"
+    },
+    "closed_book_v2": {
+      "aurora_web": {
+        "type": "closed_book",
+        "timestamp_utc": "2026-12-29T12:26:13Z",
+        "mode": "C",
+        "active_version": "v2",
+        "question": "Lookup request: what active test command belongs to aurora-web?",
+        "answer": "Aurora is a high-performance, scalable, and fault-tolerant distributed computing framework developed by Google. It is",
+        "expected": "pnpm test",
+        "correct": false,
+        "scope": "aurora-web",
+        "fact_key": "test_command",
+        "history_used": false,
+        "retrieval_used": false,
+        "kv_cache_reused": false,
+        "elapsed_ms": 551.3
+      },
+      "aurora_api": {
+        "type": "closed_book",
+        "timestamp_utc": "2026-12-29T12:26:14Z",
+        "mode": "C",
+        "active_version": "v2",
+        "question": "Lookup request: what active test command belongs to aurora-api?",
+        "answer": "Aurora is a distributed computing framework developed by Google, and it is not directly related to the Aurora API. However",
+        "expected": "pytest -q",
+        "correct": false,
+        "scope": "aurora-api",
+        "fact_key": "test_command",
+        "history_used": false,
+        "retrieval_used": false,
+        "kv_cache_reused": false,
+        "elapsed_ms": 527.4
+      }
+    },
+    "correct_v3": {
+      "version": "v3",
+      "aurora_web": {
+        "type": "closed_book",
+        "timestamp_utc": "2026-12-29T12:26:16Z",
+        "mode": "C",
+        "active_version": "v3",
+        "question": "Lookup request: what active test command belongs to aurora-web?",
+        "answer": "pnpm test",
+        "expected": "bun test",
+        "correct": false,
+        "scope": "aurora-web",
+        "fact_key": "test_command",
+        "history_used": false,
+        "retrieval_used": false,
+        "kv_cache_reused": false,
+        "elapsed_ms": 102.0
+      },
+      "aurora_api": {
+        "type": "closed_book",
+        "timestamp_utc": "2026-12-29T12:26:16Z",
+        "mode": "C",
+        "active_version": "v3",
+        "question": "Lookup request: what active test command belongs to aurora-api?",
+        "answer": "pnpm test",
+        "expected": "pytest -q",
+        "correct": false,
+        "scope": "aurora-api",
+        "fact_key": "test_command",
+        "history_used": false,
+        "retrieval_used": false,
+        "kv_cache_reused": false,
+        "elapsed_ms": 95.9
+      }
+    },
+    "after_restart_v3": {
+      "active_version": "v3",
+      "aurora_web": "pnpm test",
+      "aurora_api": "pnpm test"
+    },
+    "after_rollback_v2": {
+      "rollback": {
+        "ok": true,
+        "previous_version": "v3",
+        "active_version": "v2",
+        "message": "已安全回滚至 v2 并清空当前会话缓存"
+      },
+      "aurora_web": "Aurora is a high-performance, scalable, and fault-tolerant distributed computing framework developed by Google. It is",
+      "aurora_api": "Aurora is a distributed computing framework developed by Google, and it is not directly related to the Aurora API. However"
+    },
+    "standalone_parity": {
+      "v3_standalone": {
+        "web": "pnpm test",
+        "api": "pnpm test"
+      },
+      "v3_match": true,
+      "v2_standalone": {
+        "web": "Aurora is a high-performance, scalable, and fault-tolerant distributed computing framework developed by Google. It is",
+        "api": "Aurora is a distributed computing framework developed by Google, and it is not directly related to the Aurora API. However"
+      },
+      "v2_match": true
+    }
+  },
+  "screenshots": [
+    "/data/synapflow/runs/phase3_out/screenshots/01_chat_closed_book.png",
+    "/data/synapflow/runs/phase3_out/screenshots/02_memory_ledger.png",
+    "/data/synapflow/runs/phase3_out/screenshots/03_weights_curves.png",
+    "/data/synapflow/runs/phase3_out/screenshots/04_gpu_status.png",
+    "/data/synapflow/runs/phase3_out/screenshots/05_versions_rollback.png"
+  ]
+}
