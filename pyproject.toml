@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "synapflow"
+version = "0.2.0a1"
+description = "SynapFlow: brain-inspired continuous memory architecture for LLMs (Phase 1 baseline & benchmarking)"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = { text = "AGPL-3.0-or-later" }
+dependencies = [
+    "torch>=2.5.0",
+    "transformers>=4.51.0",
+    "accelerate>=1.0.0",
+    "bitsandbytes>=0.45.0",
+    "safetensors>=0.4.5",
+    "pyyaml>=6.0.2",
+    "huggingface-hub>=0.27.0",
+    "numpy>=1.26.0",
+    "psutil>=6.0.0",
+    "pytest>=8.0.0",
+]
+
+[project.optional-dependencies]
+fused = [
+    "liger-kernel>=0.5.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/synapflow"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

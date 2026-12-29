@@ -1,0 +1,51 @@
+# SynapFlow Phase 1 benchmark configuration
+model:
+  model_id: "Qwen/Qwen3-4B"
+  # Locked automatically in Step 3 to exact downloaded HF commit SHA
+  model_revision: "1cfa9a7208912126459214e8b04321603b3df60c"
+  tokenizer_revision: "1cfa9a7208912126459214e8b04321603b3df60c"
+  chat_mode: "non_thinking"
+  enable_thinking: false
+  attn_implementation: "sdpa"
+
+seed: 42
+
+temp_adapter:
+  branch_name: "F"
+  target_modules:
+    - "o_proj"
+  rank: 128
+  alpha: 128.0
+  dtype: "bfloat16"
+
+optimizer:
+  lr: 1.0e-4
+  weight_decay: 0.0
+  grad_clip: 1.0
+  primary_type: "adamw"
+  secondary_type: "paged_adamw_8bit"
+
+seq_bench:
+  batch_size: 1
+  seq_lengths: [512, 1024, 2048, 4096]
+  warmup_steps: 2
+  timed_steps: 5
+  chunk_size: 256
+  gradient_checkpointing: true
+
+drift:
+  eval_seq_len: 256
+  num_target_prompts: 4
+  num_anchor_prompts: 4
+  ref_train_steps: 5
+
+concurrency:
+  prefill_seq_len: 512
+  max_new_tokens: 32
+  warmup_requests: 5
+  timed_requests: 30
+  secondary_seq_len: 2048
+
+paths:
+  results_dir: "results/phase1"
+  runs_dir: "/data/synapflow/runs/phase1"

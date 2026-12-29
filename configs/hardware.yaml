@@ -1,0 +1,43 @@
+# Verified host hardware baseline for SynapFlow Phase 1
+# Observed on 2026-12-29 (Linux native, no Windows WDDM overhead)
+
+host:
+  os: "Linux"
+  cpu_model: "AMD Ryzen 9 7950X3D 16-Core Processor"
+  cpu_online_threads: 8
+  numa_nodes: 1
+  ram_total_gib: 196.0
+  swap_total_gib: 0.0
+  cgroup_memory_max: "max"
+  ulimit_virtual_memory: "unlimited"
+  # Soft operational budget recommended by Codex/Gemini (non-preallocated; adjust downward if host load rises)
+  soft_resident_ram_limit_gib: 160.0
+
+gpus:
+  primary:
+    index: 0
+    name: "NVIDIA GeForce RTX 3090 Ti"
+    vram_total_mib: 24564
+    observed_pcie_width: 8
+    observed_idle_pcie_gen: 1
+    role: "online inference + bounded F updates + final verification"
+  secondary:
+    index: 1
+    name: "NVIDIA GeForce RTX 3080 Ti"
+    vram_total_mib: 12288
+    observed_pcie_width: 4
+    observed_idle_pcie_gen: 1
+    role: "background sleep consolidation + candidate training"
+  interconnect_topology: "PIX"
+
+storage:
+  # Root filesystem "/" only has ~3.9 GiB free; ALL venvs, caches, weights and temp runs go under /data/synapflow
+  root_free_gib_warning: true
+  base_dir: "/data/synapflow"
+  venv_dir: "/data/synapflow/.venv"
+  hf_home: "/data/synapflow/cache/hf"
+  uv_cache_dir: "/data/synapflow/cache/uv"
+  triton_cache_dir: "/data/synapflow/cache/triton"
+  inductor_cache_dir: "/data/synapflow/cache/inductor"
+  tmp_dir: "/data/synapflow/tmp"
+  runs_dir: "/data/synapflow/runs"
