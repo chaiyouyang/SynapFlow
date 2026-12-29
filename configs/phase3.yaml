@@ -1,0 +1,53 @@
+# SynapFlow Phase 3 configuration
+# Defaults locked per Codex SF-0003 approval (commit 501383c)
+
+model:
+  model_id: "Qwen/Qwen3-4B"
+  model_revision: "1cfa9a7208912126459214e8b04321603b3df60c"
+  tokenizer_revision: "1cfa9a7208912126459214e8b04321603b3df60c"
+  chat_mode: "non_thinking"
+  enable_thinking: false
+  attn_implementation: "sdpa"
+  use_kernels: false
+
+seed: 42
+confirm_seeds: [42, 1337]
+shuffle_order_seed: 2026
+
+branch_dtype: "bfloat16"
+
+placements:
+  o_proj_r128:
+    target_modules: ["o_proj"]
+    rank: 128
+    alpha: 128.0
+  down_proj_r64:
+    target_modules: ["down_proj"]
+    rank: 64
+    alpha: 64.0
+  all_linear_r16:
+    target_modules: ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+    rank: 16
+    alpha: 16.0
+
+online:
+  lr: 1.5e-4
+  weight_decay: 0.0
+  grad_clip: 1.0
+  chunk_size: 256
+  matched_steps: 4
+  rewrite_k: 8
+  anchor_k: 4
+  strategies: ["single_step", "repeat_raw", "template_rewrite", "template_plus_anchor"]
+
+benchmark:
+  checkpoints_at: [1, 10, 50, 100]
+  max_new_tokens: 20
+  # NF4 automatic fallback strictly disabled per SF-0003
+  allow_nf4_fallback: false
+
+paths:
+  results_dir: "results/phase3"
+  runs_dir: "/data/synapflow/runs/phase3_bench"
+  webui_demo_dir: "/data/synapflow/runs/webui_demo"
+  screenshots_dir: "docs/assets/phase3"

@@ -99,6 +99,49 @@
 
 ---
 
+## 中文 WebUI 快速启动与验收演示（Phase 3）
+
+SynapFlow 在 Phase 3 交付了连接真实 `Qwen/Qwen3-4B (BF16)` 与正式双分支 `F`/`S` 的单用户中文 WebUI，默认仅监听服务器本机 `127.0.0.1:7860`。WebUI 使用独立的演示目录 `/data/synapflow/runs/webui_demo/`（权重、SQLite WAL 账本、检查点完全与正式基准隔离）。
+
+### 启动命令
+
+```bash
+export PATH="/data/synapflow/bin:$PATH"
+export HF_HOME="/data/synapflow/cache/hf"
+export USE_HUB_KERNELS=0
+export TRITON_CACHE_DIR="/data/synapflow/cache/triton"
+export TORCHINDUCTOR_CACHE_DIR="/data/synapflow/cache/inductor"
+export TMPDIR="/data/synapflow/tmp"
+
+/data/synapflow/.venv/bin/python scripts/run_webui.py --config configs/phase3.yaml --host 127.0.0.1 --port 7860
+```
+
+### 远程 SSH 端口转发访问
+
+在你的本地电脑终端执行：
+
+```bash
+ssh -L 7860:127.0.0.1:7860 <user>@<server_ip>
+```
+
+然后在本地浏览器打开 `http://127.0.0.1:7860`。
+
+### 端到端体验步骤（“教给模型 → 清空历史 → 闭卷重问 → 更正 → 回滚”）
+
+1. **记录 A 基线**：切至 `A 冻结底座`，用“一键闭卷重测”分别询问相似项目 `aurora-web` 与 `aurora-api`。
+2. **确认写入记忆**：切至「记忆写入、管理与纠错」页，先后确认写入 `aurora-web / test_command = pnpm test`（生成 `v1`）与 `aurora-api / test_command = pytest -q`（生成 `v2`）。
+3. **清空历史并闭卷对比**：返回对话页点击“清空上下文（不删权重）”，点击“同时对比 A 与 C”，使用未训练过的改写问法确认 `C` 在无历史、无检索条件下读出各自答案。
+4. **纠错与隔离**：将 `aurora-web` 更正为 `bun test`（生成 `v3`），闭卷复测 `aurora-web` 与 `aurora-api`；重启 WebUI 进程后再次闭卷验证 `v3` 仍生效。
+5. **安全回滚**：在「版本管理与回滚」页回滚至 `v2`，确认 `aurora-web` 恢复至旧值且 `aurora-api` 不受影响。
+
+### 当前已知限制（Phase 3）
+
+- 仅支持单用户本机运行，写入与回滚串行加锁防止并发重复训练。
+- 副卡 RTX 3080 Ti 在 Phase 3 保持空闲；「异步睡眠巩固（Phase 4）」与「自主神经生长（Phase 5）」面板仅展示预留接口与真实未启用状态，**不使用模拟曲线**。
+- 闭卷验证严格关闭历史与检索；管理页读取 SQLite WAL 账本不会进入闭卷推理路径。
+
+---
+
 ## 开源协议
 
 本项目基于 **GNU Affero General Public License v3.0 (AGPL-3.0)** 开源，详见 [`LICENSE`](LICENSE)。
